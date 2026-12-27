@@ -1,0 +1,2152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vLLM Request 全生命周期</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg-primary: #0d1117;
+  --bg-secondary: #161b22;
+  --bg-tertiary: #21262d;
+  --border: #30363d;
+  --text-primary: #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted: #8b949e;
+  --accent-api: #58a6ff;
+  --accent-engine: #3fb950;
+  --accent-worker: #f0883e;
+  --accent-ipc: #d29922;
+  --accent-purple: #bc8cff;
+  --accent-red: #f85149;
+  --accent-cyan: #39d2c0;
+  --font-sans: 'Inter', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  overflow-x: hidden;
+}
+
+/* ─── Navigation ─── */
+.nav {
+  position: fixed;
+  top: 0; left: 0;
+  width: 260px;
+  height: 100vh;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  padding: 24px 0;
+  overflow-y: auto;
+  z-index: 100;
+  transition: transform 0.3s ease;
+}
+.nav-logo {
+  padding: 0 20px 20px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.nav-logo h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: 0.5px;
+}
+.nav-logo span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.nav a {
+  display: block;
+  padding: 7px 20px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: all 0.15s;
+  border-left: 2px solid transparent;
+}
+.nav a:hover {
+  color: var(--text-primary);
+  background: rgba(255,255,255,0.04);
+}
+.nav a.active {
+  color: var(--accent-api);
+  border-left-color: var(--accent-api);
+  background: rgba(88,166,255,0.06);
+}
+.nav .nav-group {
+  padding: 6px 20px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+  margin-top: 8px;
+}
+.nav .badge {
+  display: inline-block;
+  min-width: 18px; height: 18px;
+  border-radius: 4px;
+  text-align: center;
+  line-height: 18px;
+  font-size: 10px;
+  font-weight: 600;
+  margin-right: 6px;
+  vertical-align: middle;
+  padding: 0 3px;
+}
+.badge-api { background: rgba(88,166,255,0.15); color: var(--accent-api); }
+.badge-engine { background: rgba(63,185,80,0.15); color: var(--accent-engine); }
+.badge-worker { background: rgba(240,136,62,0.15); color: var(--accent-worker); }
+.badge-return { background: rgba(188,140,255,0.15); color: var(--accent-purple); }
+.badge-cross { background: rgba(210,153,34,0.15); color: var(--accent-ipc); }
+
+/* ─── Main Content ─── */
+.main {
+  margin-left: 260px;
+  min-height: 100vh;
+}
+
+.section {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 60px 40px 80px;
+  border-bottom: 1px solid var(--border);
+}
+.section:last-child { border-bottom: none; }
+
+.section-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 8px;
+}
+.section-title {
+  font-size: 32px;
+  font-weight: 700;
+  margin-bottom: 32px;
+  line-height: 1.2;
+}
+
+/* ─── Title Section ─── */
+.hero {
+  padding: 120px 40px 80px;
+  text-align: center;
+  border-bottom: 1px solid var(--border);
+}
+.hero-title {
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin-bottom: 16px;
+  background: linear-gradient(135deg, var(--accent-api), var(--accent-engine), var(--accent-worker));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.hero-sub {
+  font-size: 18px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.hero-tags {
+  margin-top: 32px;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.hero-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.hero-tag i { font-style: normal; }
+
+/* ─── Diagram Containers ─── */
+.diagram-box {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px;
+  margin: 24px 0;
+  overflow-x: auto;
+}
+.diagram-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+
+/* ─── Call Stack Tree ─── */
+.callstack {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 2;
+  color: var(--text-secondary);
+  white-space: pre;
+  overflow-x: auto;
+  padding: 8px 0;
+}
+.callstack .fn-api { color: var(--accent-api); font-weight: 500; }
+.callstack .fn-engine { color: var(--accent-engine); font-weight: 500; }
+.callstack .fn-worker { color: var(--accent-worker); font-weight: 500; }
+.callstack .fn-render { color: #79c0ff; font-weight: 500; }
+.callstack .fn-mm { color: var(--accent-purple); font-weight: 500; }
+.callstack .fn-sampler { color: var(--accent-cyan); font-weight: 500; }
+.callstack .fn-output { color: var(--accent-purple); font-weight: 500; }
+.callstack .comment { color: var(--text-muted); }
+.callstack .highlight { background: rgba(88,166,255,0.08); display: inline; }
+/* ─── Pipeline Diagram ─── */
+.pipeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: center;
+}
+.process-box {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  position: relative;
+}
+.process-box.api-process { border-color: rgba(88,166,255,0.3); }
+.process-box.engine-process { border-color: rgba(63,185,80,0.3); }
+.process-box.worker-process { border-color: rgba(240,136,62,0.3); }
+.process-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 16px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  display: inline-block;
+}
+.api-process .process-label { background: rgba(88,166,255,0.12); color: var(--accent-api); }
+.engine-process .process-label { background: rgba(63,185,80,0.12); color: var(--accent-engine); }
+.worker-process .process-label { background: rgba(240,136,62,0.12); color: var(--accent-worker); }
+
+.stages-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.stage-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.stage-chip .num {
+  min-width: 24px; height: 24px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.api-process .stage-chip { background: rgba(88,166,255,0.08); color: var(--accent-api); }
+.api-process .stage-chip .num { background: rgba(88,166,255,0.2); }
+.engine-process .stage-chip { background: rgba(63,185,80,0.08); color: var(--accent-engine); }
+.engine-process .stage-chip .num { background: rgba(63,185,80,0.2); }
+.worker-process .stage-chip { background: rgba(240,136,62,0.08); color: var(--accent-worker); }
+.worker-process .stage-chip .num { background: rgba(240,136,62,0.2); }
+
+.arrow-down {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0;
+  color: var(--accent-ipc);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.arrow-down .arrow { font-size: 20px; line-height: 1; }
+
+/* ─── Layer Diagram ─── */
+.layer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 700px;
+  margin: 0 auto;
+}
+.layer {
+  padding: 16px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  position: relative;
+}
+.layer-name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 13px;
+}
+.layer-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+.layer-contains {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 4px;
+  font-family: var(--font-mono);
+}
+
+/* ─── File Reference ─── */
+.file-ref {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 12px 16px;
+  background: rgba(255,255,255,0.02);
+  border-radius: 6px;
+  margin-top: 16px;
+  border: 1px solid rgba(48,54,61,0.5);
+}
+.file-ref .path { color: var(--accent-api); text-decoration: none; }
+.source {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.source button {
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 12px;
+}
+.source button:hover, .file-ref .path:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+.guide {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.9;
+  margin: 12px 0 20px;
+  overflow-wrap: anywhere;
+}
+.guide a, .guide code, .guide strong { color: var(--accent-api); }
+.guide a { text-underline-offset: 3px; }
+h3.diagram-title {
+  margin: 40px 0 12px;
+  font-size: 18px;
+  scroll-margin-top: 60px;
+}
+.table-box { padding: 0; }
+.table-box .data-table { margin: 0; }
+.table-box td:first-child { min-width: 9em; }
+@media (max-width: 600px) {
+  .table-box td:first-child { min-width: 5em; }
+  .wide thead { position: absolute; clip-path: inset(50%); }
+  .wide, .wide tbody, .wide tr { display: block; }
+  .wide tr { padding: 10px 6px; }
+  .wide tr + tr { border-top: 1px solid var(--border); }
+  .wide td {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 8px;
+    border: none;
+  }
+  .wide td::before { content: attr(data-label); color: var(--text-secondary); }
+  .source + .source { border-top: 1px solid var(--border); }
+}
+.two-col > *, .flow-step > * { min-width: 0; }
+.step-desc, .layer-desc, .layer-name { overflow-wrap: anywhere; }
+/* ─── Table ─── */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 16px 0;
+}
+.data-table th {
+  text-align: left;
+  padding: 10px 12px;
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-tertiary);
+}
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(48,54,61,0.5);
+  vertical-align: top;
+}
+.data-table tr:hover td {
+  background: rgba(255,255,255,0.02);
+}
+.data-table code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent-api);
+}
+
+/* ─── Flow Steps ─── */
+.flow-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.flow-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: rgba(255,255,255,0.02);
+}
+.flow-step .step-num {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.flow-step .step-content {
+  flex: 1;
+}
+.flow-step .step-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.flow-step .step-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+/* Sequence diagrams with one column pair per participant. */
+.sequence {
+  display: grid;
+  grid-template-columns: repeat(calc(2 * var(--lanes)), minmax(0, 1fr));
+  background: linear-gradient(90deg, transparent calc(50% - 1px),
+    var(--border) calc(50% - 1px) 50%, transparent 50%)
+    left top / calc(100% / var(--lanes)) 100%;
+  text-align: center;
+  font: 12px/1.55 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.actor {
+  grid-row: 1;
+  margin: 0 4px 4px;
+  padding: 9px 2px;
+  border-radius: 6px;
+}
+.seq-note {
+  grid-column: 1 / -1;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  padding: 6px;
+  margin: 14px 0 0;
+}
+.signal {
+  position: relative;
+  margin: 12px 0 4px;
+  padding: 0 5px 5px;
+  border-bottom: 1px solid var(--accent-api);
+}
+.signal small { display: none; }
+.signal::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  right: 0;
+  border: 5px solid transparent;
+  border-right: 0;
+  border-left: 8px solid var(--accent-api);
+}
+.reply { border-bottom: 1px dashed var(--accent-engine); }
+.reply::after {
+  left: 0;
+  right: auto;
+  border-left: 0;
+  border-right: 8px solid var(--accent-engine);
+}
+@media (max-width: 1070px) {
+  .sequence { display: block; background: none; text-align: left; }
+  .actor, .signal::after { display: none; }
+  .signal { padding: 2px 10px; border: 0; border-left: 2px solid var(--accent-api); }
+  .reply { border-color: var(--accent-engine); }
+  .signal small { display: block; color: var(--text-secondary); font-size: 11px; }
+  .diagram-box:not(.table-box) { padding: 16px; }
+  .stage-chip { white-space: normal; }
+  .data-table { overflow-wrap: anywhere; }
+  .data-table td, .data-table th { padding: 8px; }
+}
+/* ─── Responsive ─── */
+@media (max-width: 900px) {
+  .nav { visibility: hidden; transform: translateX(-100%); }
+  .nav.open { visibility: visible; transform: translateX(0); }
+  .main { margin-left: 0; }
+  .hero-title { font-size: 32px; }
+  .section-title { font-size: 24px; }
+  .nav-logo { padding-left: 66px; }
+  .section { padding: 64px 20px 60px; }
+  .section-title, .hero-title, .hero-sub { text-wrap: balance; }
+  .step-title, .stage-chip, .diagram-title, .section-title { overflow-wrap: anywhere; }
+  .hero { padding: 86px 20px 52px; }
+  .stage-chip .num { flex-shrink: 0; }
+  .process-box { padding: 16px; }
+  .menu-toggle { display: flex !important; }
+}
+
+.menu-toggle {
+  display: none;
+  position: fixed;
+  top: 12px; left: 12px;
+  z-index: 200;
+  width: 40px; height: 40px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: 18px;
+}
+
+/* ─── Iteration Loop Badge ─── */
+.loop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(210,153,34,0.1);
+  color: var(--accent-ipc);
+  border: 1px solid rgba(210,153,34,0.2);
+  margin: 16px 0;
+}
+
+/* ─── Two Column Layout ─── */
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin: 24px 0;
+}
+@media (max-width: 768px) {
+  .two-col { grid-template-columns: 1fr; }
+}
+
+/* ─── Color Legend ─── */
+.legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.legend-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+}
+</style>
+</head>
+<body>
+
+<!-- Mobile Menu Toggle -->
+<button class="menu-toggle" aria-controls="menu" aria-expanded="false" aria-label="切换目录">&#9776;</button>
+
+<!-- Navigation -->
+<nav class="nav" id="menu">
+  <div class="nav-logo">
+    <h2>vLLM Request Journey</h2>
+    <span>main · db6f004d7f</span>
+  </div>
+  <a href="#overview" class="active">全局概览</a>
+  <div class="nav-group">API Server 进程</div>
+  <a href="#stage1"><span class="badge badge-api">1</span>API 接收与解析</a>
+  <a href="#stage2-3"><span class="badge badge-api">2-3</span>渲染分词 / 多模态</a>
+  <a href="#stage4"><span class="badge badge-api">4</span>提交到引擎</a>
+  <a href="#streaming-input"><span class="badge badge-cross">分支</span>视频流式输入</a>
+  <div class="nav-group">EngineCore 与 GPU Worker</div>
+  <a href="#iteration-loop"><span class="badge badge-engine">&#8635;</span>引擎循环与批次队列</a>
+  <a href="#schedule"><span class="badge badge-engine">5</span>请求调度</a>
+  <a href="#execute"><span class="badge badge-worker">6-7</span>输入准备与模型执行</a>
+  <a href="#sample"><span class="badge badge-worker">8</span>采样</a>
+  <a href="#update"><span class="badge badge-engine">9</span>状态更新</a>
+  <div class="nav-group">API Server 返回</div>
+  <a href="#stage10-11"><span class="badge badge-return">10-11</span>输出处理 &amp; 流式返回</a>
+  <div class="nav-group">附录</div>
+  <a href="#fullseq">完整时序图</a>
+  <a href="#dataflow">数据对象流转</a>
+  <a href="#crosscut">横切关注点</a>
+</nav>
+
+<!-- Main Content -->
+<div class="main">
+
+<!-- ═══════ HERO ═══════ -->
+<section class="hero" id="top">
+  <h1 class="hero-title">vLLM Request 全生命周期</h1>
+  <div class="hero-sub">跟踪一条 Chat Completion 请求，从 HTTP 入口到第一个 token，再到最后一条 SSE 消息</div>
+  <div class="hero-tags">
+    <span class="hero-tag" style="background:rgba(88,166,255,0.1);color:var(--accent-api)">
+      <i style="font-size:18px">&#9672;</i> API Server
+    </span>
+    <span class="hero-tag" style="background:rgba(63,185,80,0.1);color:var(--accent-engine)">
+      <i style="font-size:18px">&#9672;</i> Engine Core
+    </span>
+    <span class="hero-tag" style="background:rgba(240,136,62,0.1);color:var(--accent-worker)">
+      <i style="font-size:18px">&#9672;</i> GPU Worker
+    </span>
+    <span class="hero-tag" style="background:rgba(210,153,34,0.1);color:var(--accent-ipc)">
+      <i style="font-size:18px">&#9646;</i> ZMQ IPC
+    </span>
+  </div>
+  <div style="margin-top:40px; font-size:13px; color:var(--text-muted)">
+    vLLM main &nbsp;·&nbsp; db6f004d7f &nbsp;·&nbsp; 2026-12-19 &nbsp;·&nbsp; 11 个阶段与 StreamingInput 分支
+  </div>
+</section>
+
+<!-- ═══════ OVERVIEW ═══════ -->
+<section class="section" id="overview">
+  <div class="section-label" style="color:var(--text-muted)">Architecture Overview</div>
+  <h2 class="section-title">全局概览</h2>
+  <p class="guide">主线采用 Python API Server、V1 多进程引擎和单卡自回归生成，设置 <code>n=1</code>、<code>stream=true</code>。图中按职责分层。使用 <code>UniProcExecutor</code> 时，GPU Worker 和 EngineCore 在同一进程内运行。</p>
+  <div class="pipeline">
+    <!-- API Server -->
+    <div class="process-box api-process">
+      <div class="process-label">API Server 进程 &nbsp;(FastAPI + Uvicorn)</div>
+      <div class="stages-row">
+        <div class="stage-chip"><span class="num">1</span> API 接收与解析</div>
+        <div class="stage-chip"><span class="num">2</span> 渲染与分词</div>
+        <div class="stage-chip"><span class="num">3</span> 多模态处理</div>
+        <div class="stage-chip"><span class="num">4</span> 提交到引擎</div>
+      </div>
+    </div>
+
+    <div class="arrow-down"><span class="arrow">&#8595;</span>ZMQ IPC (ROUTER &#8594; DEALER)</div>
+
+    <!-- Engine Core — 编排者 -->
+    <div class="process-box engine-process">
+      <div class="process-label">EngineCore 进程 · 调度与结果回收</div>
+      <div class="stages-row">
+        <div class="stage-chip"><span class="num">5</span> Scheduler.schedule()</div>
+      </div>
+    </div>
+
+    <div class="arrow-down"><span class="arrow">&#8595;</span>model_executor 分发到 Worker</div>
+
+    <!-- GPU Worker -->
+    <div class="process-box worker-process">
+      <div class="process-label">GPU Worker · GPUModelRunner</div>
+      <div class="stages-row">
+        <div class="stage-chip"><span class="num">6–7</span> 输入准备与前向计算</div>
+        <div class="stage-chip"><span class="num">8</span> 计算 logits 与采样</div>
+      </div>
+    </div>
+
+    <div class="arrow-down"><span class="arrow">&#8595;</span>执行器返回 ModelRunnerOutput</div>
+    <div class="process-box engine-process">
+      <div class="process-label">EngineCore 进程 · 更新请求</div>
+      <div class="stages-row">
+        <div class="stage-chip"><span class="num">9</span> Scheduler.update_from_output()</div>
+      </div>
+    </div>
+
+    <div class="arrow-down"><span class="arrow">&#8595;</span>ZMQ IPC (PUSH &#8594; PULL)</div>
+
+    <!-- API Server Return -->
+    <div class="process-box api-process">
+      <div class="process-label">API Server 进程 &nbsp;(output handler)</div>
+      <div class="stages-row">
+        <div class="stage-chip"><span class="num">10</span> 输出处理与反分词</div>
+        <div class="stage-chip"><span class="num">11</span> 流式返回</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex; justify-content:center; margin-top:20px;">
+    <div class="loop-badge">&#8635; 单个请求可以经历多轮 5–9。分块预填充时，前几轮可能还没有输出 token。</div>
+  </div>
+  <p class="guide">跟踪 HTTP 请求时，从<a href="#stage1">路由入口</a>开始。研究视频问答时，直接看<a href="#streaming-input">流式输入</a>。两条路径都进入<a href="#iteration-loop">引擎循环</a>。</p>
+  <p class="guide">从本机打开此页时，点击蓝色路径即可在 VS Code 中定位源码。使用远程窗口时，点击「复制」，再到对应仓库按 <code>Ctrl+P</code> 粘贴路径和行号。</p>
+</section>
+
+<!-- ═══════ STAGE 1 ═══════ -->
+<section class="section" id="stage1">
+  <div class="section-label" style="color:var(--accent-api)">Stage 1</div>
+  <h2 class="section-title">API 接收与解析</h2>
+  <h3 class="diagram-title" style="color:var(--accent-api)">启动时注册路由和处理对象</h3>
+  <p class="guide">单个 API worker 从 <code>entrypoints/launchers/api_server/entry.py</code> 启动。旧入口 <code>entrypoints/openai/api_server.py</code> 只保留兼容导入和启动转发，已标记弃用。</p>
+  <div class="diagram-box">
+    <div class="diagram-title">单个 API worker 的启动顺序</div>
+    <div class="callstack"><span class="fn-api">run_server()</span>
+<span class="comment">└─ </span><span class="fn-api">run_server_worker()</span>
+<span class="comment">   ├─ </span>build_async_engine_client() → AsyncLLM
+<span class="comment">   └─ </span><span class="fn-api">build_and_serve()</span>
+<span class="comment">      ├─ </span>build_app() → register_api_routers()
+<span class="comment">      │  └─ </span>register_generate_api_routers() → attach_router()
+<span class="comment">      ├─ </span>init_app_state() → init_generate_state()
+<span class="comment">      │  └─ </span>app.state.openai_serving_chat = OpenAIServingChat(...)
+<span class="comment">      └─ </span>serve_http() → Uvicorn</div>
+  </div>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/launchers/api_server/entry.py#L164" target="_blank"
+         rel="noopener">vllm/entrypoints/launchers/api_server/entry.py:164</a>
+      <span>run_server()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/launchers/api_server/entry.py#L179" target="_blank"
+         rel="noopener">vllm/entrypoints/launchers/api_server/entry.py:179</a>
+      <span>run_server_worker()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/launchers/api_server/entry.py#L115" target="_blank"
+         rel="noopener">vllm/entrypoints/launchers/api_server/entry.py:115</a>
+      <span>build_and_serve()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/launchers/app.py#L19" target="_blank"
+         rel="noopener">vllm/entrypoints/launchers/app.py:19</a>
+      <span>build_app()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/generate/api_router.py#L21" target="_blank"
+         rel="noopener">vllm/entrypoints/generate/api_router.py:21</a>
+      <span>register_generate_api_routers()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/generate/api_router.py#L57" target="_blank"
+         rel="noopener">vllm/entrypoints/generate/api_router.py:57</a>
+      <span>init_generate_state()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <h3 class="diagram-title" style="color:var(--accent-api)">一条请求如何找到 OpenAIServingChat</h3>
+  <p class="guide">FastAPI 把请求体解析为 <code>ChatCompletionRequest</code>。路由函数用 <code>chat(raw_request)</code> 取出启动时保存的对象，再调用同名方法 <code>handler.create_chat_completion()</code>。调试时可以先在路由函数和该方法各停一次。</p>
+  <figure class="diagram-box">
+    <figcaption class="diagram-title">POST /v1/chat/completions · 流式响应</figcaption>
+    <div class="sequence" style="--lanes:5">
+      <b class="actor badge-api" style="grid-column:1 / span 2">Client</b>
+      <b class="actor badge-api" style="grid-column:3 / span 2">API Router</b>
+      <b class="actor badge-api" style="grid-column:5 / span 2">OpenAIServingChat</b>
+      <b class="actor badge-api" style="grid-column:7 / span 2">OnlineRenderer</b>
+      <b class="actor badge-engine" style="grid-column:9 / span 2">AsyncLLM</b>
+      <div class="signal send" style="grid-area:2 / 2 / auto / 4">
+        <small>Client → API Router</small>messages · model<br>stream=true
+      </div>
+      <div class="signal send" style="grid-area:3 / 4 / auto / 6">
+        <small>API Router → OpenAIServingChat</small>create_chat_completion()
+      </div>
+      <div class="seq-note" style="grid-row:4">服务层检查 messages，进入 _create_chat_completion()，再由 render_chat_request() 检查模型与引擎状态。</div>
+      <div class="signal send" style="grid-area:5 / 6 / auto / 8">
+        <small>OpenAIServingChat → OnlineRenderer</small>render_chat()
+      </div>
+      <div class="signal reply" style="grid-area:6 / 6 / auto / 8">
+        <small>OnlineRenderer → OpenAIServingChat</small>conversation<br>engine_inputs
+      </div>
+      <div class="signal send" style="grid-area:7 / 6 / auto / 10">
+        <small>OpenAIServingChat → AsyncLLM</small>generate(engine_input, sampling_params, …)
+      </div>
+      <div class="signal reply" style="grid-area:8 / 6 / auto / 10">
+        <small>AsyncLLM → OpenAIServingChat</small>异步生成器
+      </div>
+      <div class="signal reply" style="grid-area:9 / 4 / auto / 6">
+        <small>OpenAIServingChat → API Router</small>SSE 生成器
+      </div>
+      <div class="seq-note" style="grid-row:10">路由用 StreamingResponse 包装生成器。开始消费输出时，AsyncLLM.generate() 才执行 add_request()。</div>
+      <div class="signal reply" style="grid-area:11 / 2 / auto / 4">
+        <small>API Router → Client</small>SSE 数据块
+      </div>
+    </div>
+  </figure>
+  <p class="guide">请求中的 <code>messages</code> 可以包含图片、音频或视频。<code>temperature</code>、<code>max_completion_tokens</code>、<code>stop</code> 等字段影响生成。关闭 <code>stream</code> 时，服务层收集完整结果，路由返回 JSON。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/protocol.py#L262" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/protocol.py:262</a>
+      <span>ChatCompletionRequest</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/api_router.py#L56" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/api_router.py:56</a>
+      <span>create_chat_completion()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/serving.py#L272" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/serving.py:272</a>
+      <span>create_chat_completion()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/serving.py#L298" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/serving.py:298</a>
+      <span>_create_chat_completion()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/serving.py#L244" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/serving.py:244</a>
+      <span>render_chat_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════ STAGE 2-3 ═══════ -->
+<section class="section" id="stage2-3">
+  <div class="section-label" style="color:var(--accent-api)">Stage 2-3</div>
+  <h2 class="section-title">渲染、分词与多模态处理</h2>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-api)"></div> Serving</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#79c0ff"></div> Renderer</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-purple)"></div> MultiModal</div>
+  </div>
+  <p class="guide">下面以常规 Hugging Face 聊天模板为例。<code>OnlineRenderer</code> 处理在线请求参数，具体的消息模板、分词和多模态处理由底层 renderer 完成。Harmony 模型有单独的消息构造分支。</p>
+  <div class="diagram-title">Renderer 四步主流程 &nbsp;&mdash;&nbsp; <span style="font-weight:400;color:var(--text-secondary)">BaseRenderer.render_chat_async()</span></div>
+  <div class="flow-steps" style="max-width:600px;margin-bottom:32px">
+    <div class="flow-step">
+      <div class="step-num" style="background:rgba(88,166,255,0.15);color:var(--accent-api)">1</div>
+      <div class="step-content">
+        <div class="step-title">render_messages_async()</div>
+        <div class="step-desc">解析消息与模板，得到对话、文本或 token IDs，以及可选媒体数据</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num" style="background:rgba(88,166,255,0.15);color:var(--accent-api)">2</div>
+      <div class="step-content">
+        <div class="step-title">tokenize_prompts_async()</div>
+        <div class="step-desc">按需编码文本，并应用截断等分词参数</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num" style="background:rgba(88,166,255,0.15);color:var(--accent-api)">3</div>
+      <div class="step-content">
+        <div class="step-title">_apply_prompt_extras()</div>
+        <div class="step-desc">cache_salt 等附加字段</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num" style="background:rgba(88,166,255,0.15);color:var(--accent-api)">4</div>
+      <div class="step-content">
+        <div class="step-title">process_for_engine_async()</div>
+        <div class="step-desc">多模态处理 → EngineInput (纯文本直接返回 tokens_input)</div>
+      </div>
+    </div>
+  </div>
+  <div class="diagram-box">
+    <div class="diagram-title">从对话到引擎输入</div>
+    <div class="callstack"><span class="fn-api">OpenAIServingChat._create_chat_completion()</span>
+<span class="comment">├─ </span>取得 tokenizer，按配置创建 parser
+<span class="comment">├─ </span><span class="fn-api">render_chat_request(request)</span>
+<span class="comment">│  ├─ </span>_check_model(request) → _preflight(...)
+<span class="comment">│  └─ </span><span class="fn-api">online_renderer.render_chat(request)</span>
+<span class="comment">│     ├─ </span>校验工具选项和聊天模板
+<span class="comment">│     └─ </span>preprocess_chat(...)
+<span class="comment">│        ├─ </span>resolve_chat_params(...) → ChatParams
+<span class="comment">│        └─ </span>renderer.render_chat_async(...) → conversations, engine_inputs
+<span class="comment">├─ </span>request.to_sampling_params(...) → SamplingParams
+<span class="comment">└─ </span><span class="fn-api">engine_client.generate(...)</span> → 异步生成器</div>
+  </div>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/renderers/online_renderer.py#L265" target="_blank"
+         rel="noopener">vllm/renderers/online_renderer.py:265</a>
+      <span>render_chat()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/renderers/online_renderer.py#L846" target="_blank"
+         rel="noopener">vllm/renderers/online_renderer.py:846</a>
+      <span>preprocess_chat()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/renderers/base.py#L1739" target="_blank"
+         rel="noopener">vllm/renderers/base.py:1739</a>
+      <span>render_chat_async()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/protocol.py#L763" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/protocol.py:763</a>
+      <span>to_sampling_params()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <!-- Block 2: Renderer.render_chat_async -->
+  <h3 class="diagram-title" style="color:#79c0ff">BaseRenderer.render_chat_async() 的四步调用</h3>
+  <div class="diagram-box">
+  <!-- 1 · render_messages -->
+    <div class="callstack"><span style="color:#79c0ff;font-weight:600">1 · HfRenderer.render_messages_async()</span>
+  <span class="comment">│</span>
+  <span class="comment">├─</span> parse_chat_messages_async()
+  <span class="comment">│  ├─</span> 规范化 OpenAI message content
+  <span class="comment">│  ├─</span> 下载/读取 image/audio/video parts
+  <span class="comment">│  ├─</span> 输出 conversation
+  <span class="comment">│  ├─</span> 输出 mm_data（MultiModalDataDict）
+  <span class="comment">│  └─</span> 输出 mm_uuids
+  <span class="comment">│</span>
+  <span class="comment">├─</span> <span class="fn-render">_apply_chat_template_async() → safe_apply_chat_template()</span>
+  <span class="comment">│  └─</span> HF tokenizer.apply_chat_template / Jinja
+  <span class="comment">│</span>
+  <span class="comment">└─</span> 构造 prompt 字典
+  <span class="comment">   ├─</span> prompt / prompt_token_ids
+  <span class="comment">   ├─</span> multi_modal_data = mm_data
+  <span class="comment">   └─</span> multi_modal_uuids = mm_uuids</div>
+    <div style="height:1px;background:var(--border);margin:12px 0"></div>
+  <!-- 2 · tokenize -->
+    <div class="callstack"><span style="color:#7ee787;font-weight:600">2 · BaseRenderer.tokenize_prompts_async()</span>
+  <span class="comment">└─</span> _tokenize_singleton_prompt_async()
+     <span class="comment">└─</span> _tokenize_text_prompt_async() <span class="comment">（已有 token IDs 或嵌入时跳过文本编码）</span></div>
+    <div style="height:1px;background:var(--border);margin:12px 0"></div>
+  <!-- 3 · apply_prompt_extras -->
+    <div class="callstack"><span style="color:#7ee787;font-weight:600">3 · BaseRenderer._apply_prompt_extras()</span>
+  <span class="comment">└─</span> 写入 cache_salt 等附加字段</div>
+    <div style="height:1px;background:var(--border);margin:12px 0"></div>
+  <!-- 4 · process_for_engine -->
+    <div class="callstack"><span style="color:#7ee787;font-weight:600">4 · BaseRenderer.process_for_engine_async()</span>
+  <span class="comment">├─</span> 纯文本 → <span class="fn-render">tokens_input(prompt_token_ids)</span> <span class="comment">→ 直接返回</span>
+  <span class="comment">└─</span> 多模态 → <span class="fn-mm">_process_multimodal_async() → _process_multimodal()</span>
+     <span class="comment">├─</span> <span class="fn-mm">mm_processor.info.parse_mm_data()</span>
+     <span class="comment">│  └─</span> 原始图片、音频、视频 → MultiModalDataItems
+     <span class="comment">├─</span> parse_mm_uuids() + _process_mm_uuids()
+     <span class="comment">├─</span> 构造 MMProcessorInputs
+     <span class="comment">└─</span> <span class="fn-mm">BaseMultiModalProcessor.apply()</span>
+        <span class="comment">├─</span> _cached_apply_hf_processor()
+        <span class="comment">│  └─</span> <span class="fn-mm">按需调用 HF processor</span>
+        <span class="comment">│     └─</span> HF ProcessorMixin (text+media → tensors)
+        <span class="comment">├─</span> _maybe_apply_prompt_updates()
+        <span class="comment">│  ├─</span> _apply_prompt_updates() → 匹配并更新占位符
+        <span class="comment">│  └─</span> 匹配不全时回退到文本更新，再定位占位符
+        <span class="comment">└─</span> mm_input(prompt_token_ids, mm_kwargs, mm_hashes, mm_placeholders)</div>
+  </div>
+  <div class="diagram-title">多模态预处理的分工</div>
+  <div class="two-col" style="margin:0">
+    <div class="diagram-box" style="margin:0;padding:16px">
+      <div style="font-size:13px;margin-bottom:8px;color:var(--accent-purple);font-weight:600">vLLM BaseMultiModalProcessor</div>
+      <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;padding-left:12px">
+        接收解析后的 MultiModalDataItems<br>
+        管理预处理缓存<br>
+        计算 mm_hashes<br>
+        定义提示词更新和占位符规则<br>
+        HF BatchFeature → MultiModalKwargsItems
+      </div>
+    </div>
+    <div class="diagram-box" style="margin:0;padding:16px">
+      <div style="font-size:13px;margin-bottom:8px;color:var(--accent-worker);font-weight:600">HF ProcessorMixin</div>
+      <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;padding-left:12px">
+        图像缩放、归一化与切块<br>
+        音频特征提取<br>
+        视频帧预处理<br>
+        按模型需要处理文本与媒体<br>
+        → BatchFeature (pixel_values, ...)
+      </div>
+    </div>
+  </div>
+  <p class="guide">视频占位符可能展开成许多 token。估算模型上下文时，要看处理后的 <code>prompt_token_ids</code> 长度。此时得到的媒体张量还要交给 <a href="#execute">GPU Worker 的编码器</a> 才能生成视觉特征。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/renderers/hf.py#L1388" target="_blank"
+         rel="noopener">vllm/renderers/hf.py:1388</a>
+      <span>render_messages_async()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/renderers/base.py#L1098" target="_blank"
+         rel="noopener">vllm/renderers/base.py:1098</a>
+      <span>tokenize_prompts_async()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/renderers/base.py#L1108" target="_blank"
+         rel="noopener">vllm/renderers/base.py:1108</a>
+      <span>_apply_prompt_extras()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/renderers/base.py#L1593" target="_blank"
+         rel="noopener">vllm/renderers/base.py:1593</a>
+      <span>process_for_engine_async()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/renderers/base.py#L1191" target="_blank"
+         rel="noopener">vllm/renderers/base.py:1191</a>
+      <span>_process_multimodal()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/multimodal/processing/processor.py#L2385" target="_blank"
+         rel="noopener">vllm/multimodal/processing/processor.py:2385</a>
+      <span>apply()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════ STAGE 4 ═══════ -->
+<section class="section" id="stage4">
+  <div class="section-label" style="color:var(--accent-api)">Stage 4</div>
+  <h2 class="section-title">提交到引擎</h2>
+  <p class="guide">普通聊天请求传入的是已渲染的 <code>EngineInput</code>。<code>add_request()</code> 用 <code>process_inputs()</code> 构造引擎请求。直接传入原始提示词时会走 <code>process_inputs_async()</code>，传入异步输入流时会进入<a href="#streaming-input">另一条分支</a>。</p>
+  <div class="diagram-title">提交与回收的边界</div>
+  <div class="two-col" style="margin:0">
+    <div class="diagram-box" style="margin:0">
+      <div style="font-size:13px;margin-bottom:8px;color:var(--accent-api);font-weight:600">提交路径 (Request → EngineCore)</div>
+<div class="callstack"><span class="fn-api">AsyncLLM.generate()</span>
+<span class="comment">├─ </span>await add_request()
+<span class="comment">│  ├─ </span>process_inputs() → EngineCoreRequest
+<span class="comment">│  ├─ </span>分配内部 ID，创建 collector
+<span class="comment">│  └─ </span><span class="fn-api">_add_request()</span>
+<span class="comment">│     ├─ </span>OutputProcessor.add_request()
+<span class="comment">│     └─ </span>engine_core.add_request_async()
+<span class="comment">│        └─ </span>ZMQ 发送 ADD
+<span class="comment">├─ </span>q.get_nowait() or await q.get()
+<span class="comment">└─ </span>yield RequestOutput</div>
+    </div>
+    <div class="diagram-box" style="margin:0">
+      <div style="font-size:13px;margin-bottom:8px;color:var(--accent-engine);font-weight:600">回收路径 (EngineCore → Request)</div>
+<div class="callstack"><span class="fn-output">AsyncLLM 的后台任务 output_handler()</span>
+<span class="comment">├─ </span>await engine_core.get_output_async()
+<span class="comment">│  └─ </span>从 outputs_queue 获取批量结果
+<span class="comment">├─ </span><span class="fn-output">OutputProcessor.process_outputs()</span>
+<span class="comment">│  ├─ </span>增量反分词，匹配停止字符串
+<span class="comment">│  ├─ </span>按需更新 logprobs
+<span class="comment">│  └─ </span>按内部请求 ID 找到 collector
+<span class="comment">│     └─ </span>queue.put(request_output)
+<span class="comment">└─ </span>必要时通知引擎终止请求</div>
+    </div>
+  </div>
+  <p class="guide">先注册本地输出状态，再发送请求。这样即使引擎立刻返回，后台任务也能找到对应的收集器。<code>generate()</code> 只从自己的收集器取结果。</p>
+  <div class="diagram-title">队列与缓冲区</div>
+  <div class="diagram-box table-box">
+    <table class="data-table wide">
+      <thead>
+        <tr>
+          <th>位置</th>
+          <th>队列</th>
+          <th>生产者</th>
+          <th>消费者</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-label="位置">API 进程</td>
+          <td data-label="队列"><code>RequestOutputCollector</code></td>
+          <td data-label="生产者">OutputProcessor</td>
+          <td data-label="消费者">当前请求的 generate()</td>
+        </tr>
+        <tr>
+          <td data-label="位置">API 进程</td>
+          <td data-label="队列"><code>outputs_queue</code></td>
+          <td data-label="生产者">process_outputs_socket()</td>
+          <td data-label="消费者">output_handler</td>
+        </tr>
+        <tr>
+          <td data-label="位置">API → Core</td>
+          <td data-label="队列"><code>ZMQ ROUTER → DEALER</code></td>
+          <td data-label="生产者">AsyncMPClient</td>
+          <td data-label="消费者">EngineCoreProc</td>
+        </tr>
+        <tr>
+          <td data-label="位置">Core 进程</td>
+          <td data-label="队列"><code>input_queue</code></td>
+          <td data-label="生产者">process_input_sockets()</td>
+          <td data-label="消费者">run_busy_loop()</td>
+        </tr>
+        <tr>
+          <td data-label="位置">Core 进程</td>
+          <td data-label="队列"><code>aborts_queue</code></td>
+          <td data-label="生产者">输入线程收到 ABORT 时写入</td>
+          <td data-label="消费者">更新调度状态前的 _process_aborts_queue()</td>
+        </tr>
+        <tr>
+          <td data-label="位置">Core 进程</td>
+          <td data-label="队列"><code>output_queue</code></td>
+          <td data-label="生产者">run_busy_loop()</td>
+          <td data-label="消费者">process_output_sockets()</td>
+        </tr>
+        <tr>
+          <td data-label="位置">Core → API</td>
+          <td data-label="队列"><code>ZMQ PUSH → PULL</code></td>
+          <td data-label="生产者">process_output_sockets()</td>
+          <td data-label="消费者">AsyncMPClient</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="diagram-title">跟踪请求时关注的三个循环</div>
+  <div class="diagram-box">
+    <div class="two-col" style="margin:0">
+      <div>
+        <div style="font-size:13px;font-weight:600;color:var(--accent-api);margin-bottom:8px">1. 单个请求</div>
+        <div style="font-size:12px;color:var(--text-secondary);font-family:var(--font-mono);line-height:1.8">
+          AsyncLLM.generate()<br>
+          q.get_nowait() or await q.get()<br>
+          yield RequestOutput<br>
+          <span style="color:var(--text-muted)">→ 直到 finished=True 或流结束</span>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:var(--accent-engine);margin-bottom:8px">2. 后台输出处理</div>
+        <div style="font-size:12px;color:var(--text-secondary);font-family:var(--font-mono);line-height:1.8">
+          _run_output_handler() 启动后台任务<br>
+          await get_output_async()<br>
+          process_outputs() → collectors<br>
+          <span style="color:var(--text-muted)">→ 按请求分发批量结果</span>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:16px">
+      <div style="font-size:13px;font-weight:600;color:var(--accent-worker);margin-bottom:8px">3. 引擎主循环</div>
+      <div style="font-size:12px;color:var(--text-secondary);font-family:var(--font-mono);line-height:1.8">
+        run_busy_loop()<br>
+        _process_input_queue() → _process_engine_step() → 有输出时调用 output_queue.put_nowait()<br>
+        <span style="color:var(--text-muted)">→ 通过 step_fn() 推进批次，空闲时等待输入</span>
+      </div>
+    </div>
+  </div>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/async_llm.py#L776" target="_blank"
+         rel="noopener">vllm/v1/engine/async_llm.py:776</a>
+      <span>generate()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/async_llm.py#L445" target="_blank"
+         rel="noopener">vllm/v1/engine/async_llm.py:445</a>
+      <span>add_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/input_processor.py#L401" target="_blank"
+         rel="noopener">vllm/v1/engine/input_processor.py:401</a>
+      <span>process_inputs()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/async_llm.py#L616" target="_blank"
+         rel="noopener">vllm/v1/engine/async_llm.py:616</a>
+      <span>_add_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core_client.py#L1409" target="_blank"
+         rel="noopener">vllm/v1/engine/core_client.py:1409</a>
+      <span>add_request_async()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/async_llm.py#L906" target="_blank"
+         rel="noopener">vllm/v1/engine/async_llm.py:906</a>
+      <span>_run_output_handler()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+<section class="section" id="streaming-input">
+  <div class="section-label" style="color:var(--accent-ipc)">Stage 4 · StreamingInput</div>
+  <h2 class="section-title">连续输入视频和问题</h2>
+  <p class="guide">普通聊天的 <code>stream=true</code> 控制服务端怎样返回回答。本地 <code>streaming_video_server.py</code> 通过 WebSocket <code>/ws</code> 接收多段输入，直接调用 <code>AsyncLLM.generate()</code>，绕过 OpenAI 聊天路由。两种流式行为可以分开理解。</p>
+  <figure class="diagram-box">
+    <figcaption class="diagram-title">本地示例 · 先观察一段视频，再回答一个问题</figcaption>
+    <div class="sequence" style="--lanes:4">
+      <b class="actor badge-api" style="grid-column:1 / span 2">Session</b>
+      <b class="actor badge-api" style="grid-column:3 / span 2">AsyncLLM</b>
+      <b class="actor badge-engine" style="grid-column:5 / span 2">Scheduler</b>
+      <b class="actor badge-worker" style="grid-column:7 / span 2">GPU Worker</b>
+      <div class="signal send" style="grid-area:2 / 2 / auto / 4">
+        <small>Session → AsyncLLM</small>generate(stream_inputs(), …)
+      </div>
+      <div class="seq-note" style="grid-row:3">首次消费输出时，add_request() 识别异步生成器，启动 handle_inputs()。它会主动拉取后续片段。</div>
+      <div class="signal send" style="grid-area:4 / 2 / auto / 4">
+        <small>Session → AsyncLLM</small>视频 A<br>max_tokens=1
+      </div>
+      <div class="signal send" style="grid-area:5 / 4 / auto / 6">
+        <small>AsyncLLM → Scheduler</small>ADD · resumable=True
+      </div>
+      <div class="signal send" style="grid-area:6 / 6 / auto / 8">
+        <small>Scheduler → GPU Worker</small>调度视频预填充与生成
+      </div>
+      <div class="signal reply" style="grid-area:7 / 6 / auto / 8">
+        <small>GPU Worker → Scheduler</small>一个采样 token
+      </div>
+      <div class="signal reply" style="grid-area:8 / 4 / auto / 6">
+        <small>Scheduler → AsyncLLM</small>本段结束
+      </div>
+      <div class="signal reply" style="grid-area:9 / 2 / auto / 4">
+        <small>AsyncLLM → Session</small>finish_reason=length<br>finished=False
+      </div>
+      <div class="seq-note" style="grid-row:10">此时还没有下一段。请求进入 WAITING_FOR_STREAMING_REQ，保留会话，等待新输入。</div>
+      <div class="signal send" style="grid-area:11 / 2 / auto / 4">
+        <small>Session → AsyncLLM</small>问题 B<br>独立的生成预算
+      </div>
+      <div class="signal send" style="grid-area:12 / 4 / auto / 6">
+        <small>AsyncLLM → Scheduler</small>ADD · 相同内部 ID
+      </div>
+      <div class="signal send" style="grid-area:13 / 6 / auto / 8">
+        <small>Scheduler → GPU Worker</small>追加问题，继续调度
+      </div>
+      <div class="signal reply" style="grid-area:14 / 6 / auto / 8">
+        <small>GPU Worker → Scheduler</small>逐轮返回回答 token
+      </div>
+      <div class="signal reply" style="grid-area:15 / 4 / auto / 6">
+        <small>Scheduler → AsyncLLM</small>EngineCoreOutputs
+      </div>
+      <div class="signal reply" style="grid-area:16 / 2 / auto / 4">
+        <small>AsyncLLM → Session</small>增量 token IDs
+      </div>
+    </div>
+  </figure>
+  <p class="guide">图中省略了 EngineCore 和执行器的转发。视频段只采样一个 token，应用忽略它并发送 <code>chunk_processed</code>。问题段由应用单独解码，依次发送 <code>answer_start</code>、<code>answer_delta</code> 和 <code>answer_end</code>。</p>
+  <div class="diagram-box">
+    <div class="diagram-title">应用端怎样限制同时提交的片段数</div>
+    <div class="callstack"><span class="fn-api">Session.run()</span>
+<span class="comment">├─ </span>stream = engine.generate(self.stream_inputs(), sampling(1), self.request_id)
+<span class="comment">└─ </span>逐段消费 chunks()，遇到问题先提交积攒的帧
+<span class="comment">   └─ </span><span class="fn-api">Session.process(chunk, stream)</span>
+<span class="comment">      ├─ </span>render() → renderer.render_cmpl_async([prompt])，只渲染增量
+<span class="comment">      ├─ </span>inputs.put(StreamingInput(prompt=rendered, sampling_params=params))
+<span class="comment">      ├─ </span>从同一个输出流读取 result.outputs[0]
+<span class="comment">      └─ </span>看到本段 finish_reason 后才提交下一段</div>
+  </div>
+  <p class="guide">这是本地示例的串行提交策略。<code>sampling()</code> 选择 DELTA 并关闭引擎反分词，应用为每个问题创建独立的 <code>DecodeStream</code>。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="streaming_video_server.py#L335" target="_blank"
+         rel="noopener">streaming_video_server.py:335</a>
+      <span>run()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="streaming_video_server.py#L195" target="_blank"
+         rel="noopener">streaming_video_server.py:195</a>
+      <span>chunks()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="streaming_video_server.py#L210" target="_blank"
+         rel="noopener">streaming_video_server.py:210</a>
+      <span>stream_inputs()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="streaming_video_server.py#L214" target="_blank"
+         rel="noopener">streaming_video_server.py:214</a>
+      <span>render()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="streaming_video_server.py#L234" target="_blank"
+         rel="noopener">streaming_video_server.py:234</a>
+      <span>process()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="streaming_video_server.py#L102" target="_blank"
+         rel="noopener">streaming_video_server.py:102</a>
+      <span>sampling()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <h3 class="diagram-title" style="color:var(--accent-ipc)">同一个请求 ID 怎样续接上下文</h3>
+  <p class="guide"><code>_add_streaming_input_request()</code> 分配一次内部 ID 和一个 <code>StreamingInputOutputCollector</code>。每段输入通过 <code>process_inputs(..., resumable=True)</code> 和 <code>_add_request()</code> 提交。收集器保留分段边界，避免把两段输出合并。</p>
+  <div class="diagram-box table-box">
+    <table class="data-table">
+      <thead><tr><th>事件</th><th>Scheduler 的处理</th></tr></thead>
+      <tbody>
+        <tr><td>首段到达</td><td>创建 Request 和 streaming_queue，加入等待队列，等待调度。</td></tr>
+        <tr><td>下一段提前到达</td><td>如果上一段仍在执行，先把更新放进 <code>streaming_queue</code>。上一段停止时，<code>_handle_stopped_request()</code> 取出更新。</td></tr>
+        <tr><td>本段先结束</td><td>没有可用更新时进入 <code>WAITING_FOR_STREAMING_REQ</code>。此时 <code>outputs[0].finish_reason</code> 有值，会话仍开放，<code>result.finished</code> 为 <code>False</code>。</td></tr>
+        <tr><td>续接下一段</td><td><code>_update_request_as_session()</code> 丢弃上段最后一个采样 token，把其余输出纳入提示词，调整新增媒体的位置，追加新 token 并回到 <code>WAITING</code>。</td></tr>
+        <tr><td>输入结束</td><td>异步输入源正常耗尽且请求仍活跃时，发送 <code>resumable=False</code> 的结束标记。本地示例的输入源持续等待，退出时用 <code>aclosing</code> 关闭生成器，触发取消清理。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="guide"><strong>为什么要保存 tail？</strong> 视频 A 的唯一采样 token 在续接时正好被丢弃。如果回答 B 因长度上限被截断，最后一个 token 可能是正文，示例把它存到 <code>self.tail</code>，在下一段开头补回。会话总长度仍受 <code>max_model_len</code> 限制。</p>
+  <p class="guide">本版本的流式输入要求 <code>n=1</code>，不支持 <code>FINAL_ONLY</code>、停止字符串和 <code>prompt_embeds</code>。每段可单独传入采样参数，未指定时沿用调用 <code>generate()</code> 时的参数。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/engine/protocol.py#L36" target="_blank"
+         rel="noopener">vllm/engine/protocol.py:36</a>
+      <span>StreamingInput</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/async_llm.py#L638" target="_blank"
+         rel="noopener">vllm/v1/engine/async_llm.py:638</a>
+      <span>_add_streaming_input_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L3496" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:3496</a>
+      <span>add_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L3299" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:3299</a>
+      <span>_handle_stopped_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L2161" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:2161</a>
+      <span>_update_request_as_session()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/output_processor.py#L130" target="_blank"
+         rel="noopener">vllm/v1/engine/output_processor.py:130</a>
+      <span>StreamingInputOutputCollector</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/output_processor.py#L733" target="_blank"
+         rel="noopener">vllm/v1/engine/output_processor.py:733</a>
+      <span>_update_streaming_request_state()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+<section class="section" id="iteration-loop">
+  <div class="section-label" style="color:var(--accent-engine)">Stages 5–9 · EngineCore</div>
+  <h2 class="section-title">引擎循环与批次队列</h2>
+  <p class="guide">引擎在初始化时选定 <code>step_fn</code>。调试时先看 <code>max_concurrent_batches</code>，再决定在哪个函数下断点。即便只有一张 GPU，异步调度也可以启用批次队列。</p>
+  <div class="diagram-box table-box">
+    <table class="data-table wide">
+      <thead><tr><th>调度条件</th><th>执行入口</th><th>一次调用做什么</th></tr></thead>
+      <tbody>
+        <tr><td data-label="调度条件">并发批次数 = 1</td><td data-label="执行入口"><code>step()</code></td><td data-label="一次调用做什么">调度一个批次，提交前向计算，准备约束掩码。等待执行结果，按需采样，在本次调用里更新状态。</td></tr>
+        <tr><td data-label="调度条件">并发批次数 &gt; 1</td><td data-label="执行入口"><code>step_with_batch_queue()</code></td><td data-label="一次调用做什么">优先提交可以运行的新批次，队列还有空间时可以先返回。需要回收时等待最早入队的批次，再更新该批次的状态。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="guide">关闭异步调度时，容量等于流水线并行度 PP。启用时，容量为 <code>PP + async_scheduling_depth − 1</code>。例如 PP 为 1、深度为 2 时，容量为 2。</p>
+  <figure class="diagram-box">
+    <figcaption class="diagram-title">两个批次如何重叠 · 容量为 2，连续有工作，无待处理的语法依赖</figcaption>
+    <div class="sequence" style="--lanes:3">
+      <b class="actor badge-engine" style="grid-column:1 / span 2">EngineCore</b>
+      <b class="actor badge-engine" style="grid-column:3 / span 2">Scheduler</b>
+      <b class="actor badge-worker" style="grid-column:5 / span 2">执行器与 Worker</b>
+      <div class="signal send" style="grid-area:2 / 2 / auto / 4">
+        <small>EngineCore → Scheduler</small>schedule() → 批次 A
+      </div>
+      <div class="signal send" style="grid-area:3 / 2 / auto / 6">
+        <small>EngineCore → 执行器与 Worker</small>提交 A 的 execute_model() 和 sample_tokens()
+      </div>
+      <div class="seq-note" style="grid-row:4">A 的 future 入队。队列未满，本次调用可以先返回，没有 EngineCoreOutputs。</div>
+      <div class="signal send" style="grid-area:5 / 2 / auto / 4">
+        <small>EngineCore → Scheduler</small>schedule() → 批次 B
+      </div>
+      <div class="signal send" style="grid-area:6 / 2 / auto / 6">
+        <small>EngineCore → 执行器与 Worker</small>提交 B 的执行和采样
+      </div>
+      <div class="signal reply" style="grid-area:7 / 2 / auto / 6">
+        <small>执行器与 Worker → EngineCore</small>等待并取回最早批次 A 的 ModelRunnerOutput
+      </div>
+      <div class="signal send" style="grid-area:8 / 2 / auto / 4">
+        <small>EngineCore → Scheduler</small>update_from_output(A)
+      </div>
+      <div class="signal reply" style="grid-area:9 / 2 / auto / 4">
+        <small>Scheduler → EngineCore</small>A 的 EngineCoreOutputs
+      </div>
+      <div class="seq-note" style="grid-row:10">B 仍在队列中。下一次调用可以先提交 C，再回收 B。</div>
+    </div>
+  </figure>
+  <p class="guide">若结构化输出依赖尚未返回的 token，<code>deferred_step</code> 会暂存本批次的调度结果和执行 future，等先前结果更新语法状态后再采样。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/config/vllm.py#L699" target="_blank"
+         rel="noopener">vllm/config/vllm.py:699</a>
+      <span>max_concurrent_batches</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L1883" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:1883</a>
+      <span>run_busy_loop()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L1968" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:1968</a>
+      <span>_process_engine_step()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L695" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:695</a>
+      <span>step()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L757" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:757</a>
+      <span>step_with_batch_queue()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <h3 class="diagram-title" id="schedule" style="color:var(--accent-engine)">5 · Scheduler 如何选出这一批请求</h3>
+  <div class="diagram-box">
+    <div class="diagram-title">从 ZMQ 消息到可调度的 Request</div>
+    <div class="callstack"><span class="fn-engine">EngineCoreProc.process_input_sockets()</span>  输入线程
+<span class="comment">├─ </span>收到 ADD，解码 EngineCoreRequest
+<span class="comment">├─ </span>preprocess_add_request() → Request.from_engine_core_request(...)
+<span class="comment">└─ </span>input_queue.put_nowait(...)
+
+<span class="fn-engine">EngineCoreProc.run_busy_loop()</span>  引擎主循环
+<span class="comment">├─ </span>_process_input_queue() → _handle_client_request()
+<span class="comment">│  ├─ </span>ADD → EngineCore.add_request() → Scheduler.add_request()
+<span class="comment">│  ├─ </span>ABORT → abort_requests()
+<span class="comment">│  └─ </span>UTILITY → 调用指定的引擎方法
+<span class="comment">└─ </span><span class="fn-engine">_process_engine_step()</span>
+<span class="comment">   ├─ </span>step_fn() → step() 或 step_with_batch_queue()
+<span class="comment">   ├─ </span>有结果时按 client_index 放入 output_queue
+<span class="comment">   └─ </span>post_step()</div>
+  </div>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L2319" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:2319</a>
+      <span>process_input_sockets()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L1286" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:1286</a>
+      <span>preprocess_add_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/request.py#L265" target="_blank"
+         rel="noopener">vllm/v1/request.py:265</a>
+      <span>from_engine_core_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L2074" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:2074</a>
+      <span>_handle_client_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L3496" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:3496</a>
+      <span>add_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <p class="guide">调度器同时考虑 token 预算、可分配的 KV 块和多模态编码预算。预填充（prefill）处理提示词，解码（decode）接着生成新 token。一个批次可以同时处理这两类工作。</p>
+  <div class="diagram-box">
+    <div class="diagram-title">Scheduler.schedule() 的主要决策</div>
+    <div class="callstack"><span class="fn-engine">RUNNING</span>  先处理已在运行的请求
+<span class="comment">├─ </span>初始需求 = num_tokens_with_spec + num_output_placeholders − num_computed_tokens
+<span class="comment">├─ </span>按预填充分块阈值、剩余预算和上下文长度裁剪
+<span class="comment">├─ </span>需要媒体特征时调用 _try_schedule_encoder_inputs()
+<span class="comment">└─ </span>kv_cache_manager.allocate_slots()，空间不足时可能抢占请求
+
+<span class="fn-engine">WAITING</span>  有余量时考虑接纳或恢复请求
+<span class="comment">├─ </span>检查请求状态和并发限制，跳过仍在等输入的会话
+<span class="comment">├─ </span>按需查询可复用的前缀 KV 块，计算剩余工作量
+<span class="comment">└─ </span>安排编码和 KV 分配，将获准请求移入 running
+
+<span class="fn-engine">SchedulerOutput</span>  交给执行器
+<span class="comment">├─ </span>scheduled_new_reqs / scheduled_cached_reqs → 请求与块信息
+<span class="comment">├─ </span>num_scheduled_tokens → 各请求本轮的 token 数
+<span class="comment">├─ </span>scheduled_encoder_inputs → 各请求本轮需编码的媒体索引
+<span class="comment">└─ </span>finished_req_ids / free_encoder_mm_hashes → 待清理的状态</div>
+  </div>
+  <p class="guide">异步调度时，<code>AsyncScheduler._update_after_schedule()</code> 为尚未返回的输出预留位置。读 <code>num_computed_tokens</code> 时要一起看 <code>num_output_placeholders</code>，才能区分已调度的进度和已取回的结果。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L809" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:809</a>
+      <span>schedule()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L2388" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:2388</a>
+      <span>_try_schedule_encoder_inputs()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/kv_cache_manager.py#L519" target="_blank"
+         rel="noopener">vllm/v1/core/kv_cache_manager.py:519</a>
+      <span>allocate_slots()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/output.py#L278" target="_blank"
+         rel="noopener">vllm/v1/core/sched/output.py:278</a>
+      <span>SchedulerOutput</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/async_scheduler.py#L18" target="_blank"
+         rel="noopener">vllm/v1/core/sched/async_scheduler.py:18</a>
+      <span>_update_after_schedule()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <h3 class="diagram-title" id="execute" style="color:var(--accent-worker)">6–7 · GPU 输入准备与模型前向</h3>
+  <p class="guide">执行器调用 <code>Worker.execute_model()</code>，再交给 <code>v1/worker/gpu/model_runner.py</code> 中的 <code>GPUModelRunner</code>。<code>req_states</code> 跨轮保存请求状态，<code>InputBatch</code> 描述本轮的输入。</p>
+  <div class="diagram-box">
+    <div class="diagram-title">GPUModelRunner.execute_model() · 单卡生成主线</div>
+    <div class="callstack"><span class="fn-worker">更新跨轮状态</span>
+<span class="comment">├─ </span>finish_requests() / free_states() → 移除结束的请求，释放编码缓存
+<span class="comment">├─ </span>add_requests() / update_requests() → 应用请求和块表的变化
+<span class="comment">└─ </span>block_tables.apply_staged_writes()
+
+<span class="fn-worker">准备本轮输入</span>
+<span class="comment">├─ </span>gather_batch_req_state() → 收集请求顺序和调度信息
+<span class="comment">├─ </span>prepare_inputs() → InputBatch
+<span class="comment">│  ├─ </span>计算 idx_mapping 和 query_start_loc
+<span class="comment">│  ├─ </span>prepare_prefill_inputs() → 取本轮提示词
+<span class="comment">│  ├─ </span>prepare_pos_seq_lens() → 位置与序列长度
+<span class="comment">│  └─ </span>combine_sampled_and_draft_tokens() → 补齐输入并确定 logits_indices
+<span class="comment">├─ </span>prepare_attn() → block_tables 和 slot_mappings
+<span class="comment">└─ </span>model_state.prepare_attn() → 注意力元数据
+
+<span class="fn-worker">计算隐藏状态</span>
+<span class="comment">├─ </span>按需调用 model_state.prepare_inputs_embeds()，合并媒体特征
+<span class="comment">├─ </span>model_state.prepare_inputs() → 模型专用输入
+<span class="comment">├─ </span>运行 CUDA Graph 或 model(**model_inputs)
+<span class="comment">└─ </span>保存 ExecuteModelState(input_batch=…, hidden_states=…, …)，常规生成返回 None</div>
+  </div>
+  <p class="guide">常规生成路径中的 <code>None</code> 表示后面还有独立的采样步骤。最后一个流水线阶段会保存隐藏状态，<a href="#sample">第 8 阶段</a>才选出需要计算 logits 的行。没有待执行 token 或使用流水线并行时，返回值可能不同。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu_worker.py#L1626" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu_worker.py:1626</a>
+      <span>execute_model()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_runner.py#L1962" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_runner.py:1962</a>
+      <span>execute_model()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_runner.py#L1578" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_runner.py:1578</a>
+      <span>prepare_inputs()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_runner.py#L1788" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_runner.py:1788</a>
+      <span>prepare_attn()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/input_batch.py#L43" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/input_batch.py:43</a>
+      <span>InputBatch</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <div class="diagram-box">
+    <div class="diagram-title">多模态分支 · 以 DefaultModelState 为例</div>
+    <div class="callstack"><span class="fn-mm">prepare_inputs_embeds()</span>
+<span class="comment">├─ </span>execute_mm_encoder(scheduled_encoder_inputs)
+<span class="comment">│  ├─ </span>prepare_mm_inputs() → 本轮要编码的媒体
+<span class="comment">│  ├─ </span>EncoderRunner.execute_mm_encoder() → 编码图或 model.embed_multimodal()
+<span class="comment">│  └─ </span>按 mm_hash 写入 encoder_cache.encoder_outputs
+<span class="comment">├─ </span>gather_mm_embeddings() → 取当前 token 区间需要的特征
+<span class="comment">└─ </span>get_inputs_embeds() → 将文本与媒体嵌入放到对应位置</div>
+  </div>
+  <p class="guide">排查重复视频编码时，先看 <code>scheduled_encoder_inputs</code>，再看 <code>prepare_mm_inputs()</code> 是否产生待编码的张量。前端 processor 缓存复用预处理结果，Worker 编码缓存复用视觉特征，语言模型的 KV 缓存复用注意力计算结果。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_states/default.py#L156" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_states/default.py:156</a>
+      <span>prepare_inputs_embeds()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_states/interface.py#L209" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_states/interface.py:209</a>
+      <span>execute_mm_encoder()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/mm/encoder_runner.py#L185" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/mm/encoder_runner.py:185</a>
+      <span>execute_mm_encoder()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/mm/encoder_runner.py#L242" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/mm/encoder_runner.py:242</a>
+      <span>gather_mm_embeddings()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <h3 class="diagram-title" id="sample" style="color:var(--accent-cyan)">8 · 从隐藏状态到采样 token</h3>
+  <div class="diagram-box">
+    <div class="diagram-title">GPUModelRunner.sample_tokens() · 常规非分片采样</div>
+    <div class="callstack"><span class="fn-sampler">取出 execute_model_state</span> → input_batch、hidden_states 等，并清空暂存引用
+<span class="comment">├─ </span><span class="fn-sampler">sample(hidden_states, input_batch, grammar_output)</span>
+<span class="comment">│  ├─ </span>select_sample_hidden_states() → 选取需要采样的行
+<span class="comment">│  ├─ </span>compute_sample_logits() → 计算各候选 token 的分数
+<span class="comment">│  ├─ </span>有语法约束时调用 apply_grammar_bitmask()
+<span class="comment">│  └─ </span>Sampler.__call__() → Sampler.sample()，有草稿时可走拒绝采样
+<span class="comment">├─ </span><span class="fn-sampler">AsyncOutput</span> → 在复制流上启动结果回传
+<span class="comment">├─ </span>postprocess_sampled() → 更新 GPU 上的请求状态
+<span class="comment">├─ </span>启用投机解码时，speculator.propose() 生成后续候选
+<span class="comment">└─ </span>执行器取回结果时，AsyncOutput.get_output() 生成 ModelRunnerOutput</div>
+  </div>
+  <p class="guide">采样器按配置处理偏置、惩罚项、温度和 top-k/top-p。只有设备和采样条件都满足时才会使用 FlashInfer 等融合实现。分块预填充尚未结束的请求，本轮可返回零个生成 token。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu_worker.py#L1618" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu_worker.py:1618</a>
+      <span>sample_tokens()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_runner.py#L2407" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_runner.py:2407</a>
+      <span>sample_tokens()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_runner.py#L1828" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_runner.py:1828</a>
+      <span>sample()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/sample/sampler.py#L133" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/sample/sampler.py:133</a>
+      <span>__call__()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/async_utils.py#L201" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/async_utils.py:201</a>
+      <span>get_output()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <h3 class="diagram-title" id="update" style="color:var(--accent-engine)">9 · 调度器如何更新请求状态</h3>
+  <div class="diagram-box">
+    <div class="diagram-title">Scheduler.update_from_output() · 按请求处理本轮结果</div>
+    <div class="callstack"><span class="fn-engine">_process_aborts_queue()</span>  EngineCore 在应用本批结果前处理取消
+<span class="fn-engine">Scheduler.update_from_output(scheduler_output, model_output)</span>
+<span class="comment">├─ </span>按请求找到采样结果，投机解码时修正被拒绝的草稿进度
+<span class="comment">├─ </span>_update_request_with_output()
+<span class="comment">│  ├─ </span>append_output_token_ids(token)
+<span class="comment">│  └─ </span>check_stop() → EOS、停止 token、输出或上下文长度上限等
+<span class="comment">├─ </span>有结构化约束时，通过 structured_output_manager.accept_tokens() 推进语法
+<span class="comment">├─ </span>若本段停止，_handle_stopped_request() 判断是否真正结束
+<span class="comment">│  ├─ </span>请求结束 → _free_request()，按条件释放或延迟释放 KV 块
+<span class="comment">│  └─ </span>会话继续 → 续接已排队片段，或等待新输入
+<span class="comment">└─ </span>有新 token 或停止事件时生成 EngineCoreOutput，按 client_index 分组</div>
+  </div>
+  <p class="guide">在正常解码中，请求仍在运行时就能发出新 token。<code>EngineCoreOutputs</code> 包含同一前端的一批结果，随后由输出线程通过 ZMQ 发回。字符串形式的停止条件还需在前端反分词后检查。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L2662" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:2662</a>
+      <span>update_from_output()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L3327" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:3327</a>
+      <span>_update_request_with_output()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/utils.py#L98" target="_blank"
+         rel="noopener">vllm/v1/core/sched/utils.py:98</a>
+      <span>check_stop()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L3299" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:3299</a>
+      <span>_handle_stopped_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/core/sched/scheduler.py#L3626" target="_blank"
+         rel="noopener">vllm/v1/core/sched/scheduler.py:3626</a>
+      <span>_free_request()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core.py#L2431" target="_blank"
+         rel="noopener">vllm/v1/engine/core.py:2431</a>
+      <span>process_output_sockets()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+<!-- ═══════ STAGE 10-11 ═══════ -->
+<section class="section" id="stage10-11">
+  <div class="section-label" style="color:var(--accent-purple)">Stage 10-11</div>
+  <h2 class="section-title">输出处理与流式返回</h2>
+  <figure class="diagram-box">
+    <figcaption class="diagram-title">一次批量返回如何变成客户端收到的消息</figcaption>
+    <div class="sequence" style="--lanes:5">
+      <b class="actor badge-engine" style="grid-column:1 / span 2">EngineCore</b>
+      <b class="actor badge-api" style="grid-column:3 / span 2">AsyncMPClient</b>
+      <b class="actor badge-api" style="grid-column:5 / span 2">AsyncLLM</b>
+      <b class="actor badge-return" style="grid-column:7 / span 2">Chat 服务</b>
+      <b class="actor badge-return" style="grid-column:9 / span 2">Client</b>
+      <div class="signal send" style="grid-area:2 / 2 / auto / 4">
+        <small>EngineCore → AsyncMPClient</small>ZMQ PUSH → PULL
+      </div>
+      <div class="signal send" style="grid-area:3 / 4 / auto / 6">
+        <small>AsyncMPClient → AsyncLLM</small>get_output_async()<br>返回批量结果
+      </div>
+      <div class="seq-note" style="grid-row:4">后台任务按块调用 OutputProcessor.process_outputs()，将每条结果送回对应的请求收集器。</div>
+      <div class="signal send" style="grid-area:5 / 6 / auto / 8">
+        <small>AsyncLLM → Chat 服务</small>yield RequestOutput
+      </div>
+      <div class="signal send" style="grid-area:6 / 8 / auto / 10">
+        <small>Chat 服务 → Client</small>data: {…}
+      </div>
+      <div class="seq-note" style="grid-row:7">生成期间可以返回多个数据块。遇到停止字符串时，前端会按需发送 ABORT。</div>
+      <div class="signal send" style="grid-area:8 / 8 / auto / 10">
+        <small>Chat 服务 → Client</small>data: [DONE]
+      </div>
+    </div>
+  </figure>
+  <div class="diagram-box">
+    <div class="diagram-title">从 token ID 到文本</div>
+    <div class="callstack"><span class="fn-output">OutputProcessor.process_outputs()</span>
+<span class="comment">├─ </span>按内部 request_id 找到 RequestState
+<span class="comment">├─ </span>detokenizer.update() → 增量解码并检查停止字符串
+<span class="comment">├─ </span>logprobs_processor.update_from_output() → 按需更新概率
+<span class="comment">├─ </span>RequestState.make_request_output() → 结合 stream_interval 和结束状态
+<span class="comment">└─ </span>req_state.queue.put(request_output) → 唤醒 generate()</div>
+  </div>
+  <p class="guide"><code>FastIncrementalDetokenizer</code> 使用 <code>DecodeStream</code>，另有 <code>SlowIncrementalDetokenizer</code> 路径。当消费速度较慢时，收集器可以合并 DELTA 输出。一次 SSE 消息可能包含多个 token，也可能只含角色、工具调用或用量信息。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/core_client.py#L1340" target="_blank"
+         rel="noopener">vllm/v1/engine/core_client.py:1340</a>
+      <span>get_output_async()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/output_processor.py#L766" target="_blank"
+         rel="noopener">vllm/v1/engine/output_processor.py:766</a>
+      <span>process_outputs()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/detokenizer.py#L142" target="_blank"
+         rel="noopener">vllm/v1/engine/detokenizer.py:142</a>
+      <span>update()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/engine/output_processor.py#L379" target="_blank"
+         rel="noopener">vllm/v1/engine/output_processor.py:379</a>
+      <span>make_request_output()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+  <div class="diagram-box">
+    <div class="diagram-title">从 RequestOutput 到 SSE</div>
+    <div class="callstack"><span class="fn-api">chat_completion_stream_generator()</span>
+<span class="comment">├─ </span>chat_completion_stream_generator_raw()
+<span class="comment">│  ├─ </span>async for res in result_generator
+<span class="comment">│  ├─ </span>按配置解析正文、推理内容或工具调用
+<span class="comment">│  └─ </span>yield ChatCompletionStreamResponse
+<span class="comment">├─ </span>model_dump_json(...) → yield "data: {json}\n\n"
+<span class="comment">└─ </span>yield "data: [DONE]\n\n"</div>
+  </div>
+  <p class="guide">路由使用 <code>with_sse_keep_alive()</code> 包装数据流，再返回 <code>StreamingResponse</code>。非流式请求使用 <code>FINAL_ONLY</code>，走 <code>chat_completion_full_generator()</code> 并生成完整响应。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/serving.py#L469" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/serving.py:469</a>
+      <span>chat_completion_stream_generator()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/serving.py#L506" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/serving.py:506</a>
+      <span>chat_completion_stream_generator_raw()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/serving.py#L969" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/serving.py:969</a>
+      <span>chat_completion_full_generator()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/entrypoints/openai/chat_completion/api_router.py#L56" target="_blank"
+         rel="noopener">vllm/entrypoints/openai/chat_completion/api_router.py:56</a>
+      <span>create_chat_completion()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════ FULL SEQUENCE ═══════ -->
+<section class="section" id="fullseq">
+  <div class="section-label" style="color:var(--text-muted)">Appendix</div>
+  <h2 class="section-title">完整时序图</h2>
+  <figure class="diagram-box">
+    <figcaption class="diagram-title">跨进程主线 · 对同一请求跟踪一个有输出的批次</figcaption>
+    <div class="sequence" style="--lanes:5">
+      <b class="actor badge-api" style="grid-column:1 / span 2">Client</b>
+      <b class="actor badge-api" style="grid-column:3 / span 2">API Server</b>
+      <b class="actor badge-api" style="grid-column:5 / span 2">AsyncLLM</b>
+      <b class="actor badge-engine" style="grid-column:7 / span 2">EngineCore</b>
+      <b class="actor badge-worker" style="grid-column:9 / span 2">GPU Worker</b>
+      <div class="signal send" style="grid-area:2 / 2 / auto / 4">
+        <small>Client → API Server</small>POST /v1/chat/completions
+      </div>
+      <div class="seq-note" style="grid-row:3">1–3 · 校验请求、渲染消息、处理媒体并构建 EngineInput。</div>
+      <div class="signal send" style="grid-area:4 / 4 / auto / 6">
+        <small>API Server → AsyncLLM</small>generate() 并迭代输出
+      </div>
+      <div class="signal send" style="grid-area:5 / 6 / auto / 8">
+        <small>AsyncLLM → EngineCore</small>注册输出状态后发送 ADD
+      </div>
+      <div class="seq-note" style="grid-row:6">5 · EngineCore 将 Request 交给 Scheduler，选出当前批次，分配 KV 块。</div>
+      <div class="signal send" style="grid-area:7 / 8 / auto / 10">
+        <small>EngineCore → GPU Worker</small>execute_model()
+      </div>
+      <div class="seq-note" style="grid-row:8">6–7 · 准备本轮 InputBatch，运行前向计算。Worker 保留 hidden_states。</div>
+      <div class="signal send" style="grid-area:9 / 8 / auto / 10">
+        <small>EngineCore → GPU Worker</small>sample_tokens()
+      </div>
+      <div class="signal reply" style="grid-area:10 / 8 / auto / 10">
+        <small>GPU Worker → EngineCore</small>执行器取回 ModelRunnerOutput
+      </div>
+      <div class="seq-note" style="grid-row:11">8–9 · 采样结果驱动状态更新。批次队列允许提交下一批和回收前一批交错进行。</div>
+      <div class="signal reply" style="grid-area:12 / 6 / auto / 8">
+        <small>EngineCore → AsyncLLM</small>ZMQ · EngineCoreOutputs
+      </div>
+      <div class="signal reply" style="grid-area:13 / 4 / auto / 6">
+        <small>AsyncLLM → API Server</small>反分词并返回 RequestOutput
+      </div>
+      <div class="signal reply" style="grid-area:14 / 2 / auto / 4">
+        <small>API Server → Client</small>SSE 增量消息
+      </div>
+      <div class="seq-note" style="grid-row:15">引擎继续调度未完成的请求。前端消费最后一个结果后关闭当前响应流。</div>
+      <div class="signal reply" style="grid-area:16 / 2 / auto / 4">
+        <small>API Server → Client</small>data: [DONE]
+      </div>
+    </div>
+  </figure>
+</section>
+
+<!-- ═══════ DATA FLOW ═══════ -->
+<section class="section" id="dataflow">
+  <div class="section-label" style="color:var(--text-muted)">Appendix</div>
+  <h2 class="section-title">关键数据对象流转</h2>
+  <p class="guide">沿着一次生成追踪对象，重点留意两次进程通信和 GPU 上的两次转换。</p>
+  <div class="layer-stack">
+    <div class="layer badge-api">
+      <div class="layer-name">ChatCompletionRequest</div>
+      <div class="layer-desc">FastAPI 解析消息、模型标识和生成参数。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-api">
+      <div class="layer-name">EngineInput</div>
+      <div class="layer-desc">渲染后得到 prompt_token_ids，媒体输入还带有 mm_kwargs、mm_hashes 和 mm_placeholders。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-api">
+      <div class="layer-name">EngineCoreRequest</div>
+      <div class="layer-desc">InputProcessor 组合 SamplingParams、提示词、可选的 mm_features 和请求标识。</div>
+    </div>
+    <div class="arrow-down">↓ ZMQ · ADD</div>
+    <div class="layer badge-engine">
+      <div class="layer-name">Request</div>
+      <div class="layer-desc">EngineCore 维护 status、num_computed_tokens 和 output_token_ids。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-engine">
+      <div class="layer-name">SchedulerOutput</div>
+      <div class="layer-desc">记录每个请求本轮分配的 token 数、KV 块变化和需要编码的媒体。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-worker">
+      <div class="layer-name">InputBatch</div>
+      <div class="layer-desc">按当前批次组织 input_ids、positions、seq_lens 和 logits_indices。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-worker">
+      <div class="layer-name">ExecuteModelState</div>
+      <div class="layer-desc">前向计算产生 hidden_states，暂存在 GPUModelRunner 内。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-worker">
+      <div class="layer-name">logits → SamplerOutput</div>
+      <div class="layer-desc">选取需要采样的行，投影到词表，应用约束并采样。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-worker">
+      <div class="layer-name">AsyncOutput → ModelRunnerOutput</div>
+      <div class="layer-desc">安排结果回传，执行器取回 sampled_token_ids 等数据。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-engine">
+      <div class="layer-name">EngineCoreOutput → EngineCoreOutputs</div>
+      <div class="layer-desc">调度器生成每条请求的增量结果，按客户端归组。</div>
+    </div>
+    <div class="arrow-down">↓ ZMQ · 批量输出 → OutputProcessor</div>
+    <div class="layer badge-return">
+      <div class="layer-name">RequestOutput</div>
+      <div class="layer-desc">由 finished 标识请求是否结束。每个 outputs[i] 含 token_ids、文本和 finish_reason 等。</div>
+    </div>
+    <div class="arrow-down">↓</div>
+    <div class="layer badge-return">
+      <div class="layer-name">ChatCompletionStreamResponse / ChatCompletionResponse</div>
+      <div class="layer-desc">流式分块发送 SSE，或一次返回完整 JSON。</div>
+    </div>
+  </div>
+  <div class="legend" style="justify-content:center">
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-api)"></div> API Server</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-engine)"></div> Engine Core</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-worker)"></div> GPU Worker</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-purple)"></div> Output</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent-ipc)"></div> ZMQ IPC</div>
+  </div>
+</section>
+
+<!-- ═══════ CROSS-CUTTING ═══════ -->
+<section class="section" id="crosscut">
+  <div class="section-label" style="color:var(--text-muted)">Appendix</div>
+  <h2 class="section-title">横切关注点</h2>
+  <div class="two-col">
+    <div class="diagram-box" style="margin:0">
+      <div class="diagram-title" style="color:var(--accent-engine)">结构化输出 (Structured Output)</div>
+      <div class="flow-steps" style="gap:2px">
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-api" style="min-width:24px;height:24px;font-size:10px">S1</div>
+          <div class="step-desc">response_format → SamplingParams</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-api" style="min-width:24px;height:24px;font-size:10px">S4</div>
+          <div class="step-desc">随 SamplingParams 进入 EngineCoreRequest</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-engine" style="min-width:24px;height:24px;font-size:10px">S5</div>
+          <div class="step-desc">预处理 ADD 时调用 grammar_init()，调度时按需准备掩码</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-worker" style="min-width:24px;height:24px;font-size:10px">S8</div>
+          <div class="step-desc">grammar bitmask → logits 屏蔽</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-engine" style="min-width:24px;height:24px;font-size:10px">S9</div>
+          <div class="step-desc">StructuredOutputManager.accept_tokens() 更新语法状态</div>
+        </div>
+      </div>
+    </div>
+    <div class="diagram-box" style="margin:0">
+      <div class="diagram-title" style="color:var(--accent-worker)">Speculative Decoding</div>
+      <div class="flow-steps" style="gap:2px">
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-worker" style="min-width:24px;height:24px;font-size:10px">S8</div>
+          <div class="step-desc">speculator.propose() 生成后续候选</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-engine" style="min-width:24px;height:24px;font-size:10px">S5</div>
+          <div class="step-desc">draft tokens 计入 num_tokens_with_spec</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-worker" style="min-width:24px;height:24px;font-size:10px">S7</div>
+          <div class="step-desc">目标模型前向计算，采样阶段验证草稿</div>
+        </div>
+        <div class="flow-step" style="padding:8px 12px">
+          <div class="step-num badge-engine" style="min-width:24px;height:24px;font-size:10px">S9</div>
+          <div class="step-desc">按拒绝的 token 数修正已计算进度</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="two-col">
+  <div class="diagram-box">
+    <div class="diagram-title">取消请求</div>
+    <div class="callstack"><span class="fn-output">AsyncLLM.generate()</span>
+<span class="comment">└─ </span>CancelledError 或 GeneratorExit → abort()
+<span class="comment">   ├─ </span>清理本地收集器及请求状态
+<span class="comment">   └─ </span>通知引擎取消请求
+
+<span class="fn-output">EngineCoreProc</span>
+<span class="comment">├─ </span>输入线程把 ABORT 同时放入两个队列
+<span class="comment">├─ </span>input_queue 保证请求处理顺序
+<span class="comment">└─ </span>aborts_queue 用于尽早处理取消
+
+<span class="fn-output">GPUModelRunner.finish_requests()</span>
+<span class="comment">└─ </span>根据后续下发的请求 ID 清理状态</div>
+  </div>
+  <div class="diagram-box">
+    <div class="diagram-title">LoRA 适配器</div>
+    <div class="callstack"><span class="fn-mm">API Server</span>
+<span class="comment">└─ </span>根据请求模型名解析 LoRARequest
+
+<span class="fn-mm">Scheduler</span>
+<span class="comment">└─ </span>按 max_loras 等限制安排同批请求
+
+<span class="fn-mm">GPUModelRunner</span>
+<span class="comment">├─ </span>lora_state.make_lora_inputs()
+<span class="comment">└─ </span>_set_active_loras() 选择本批适配器</div>
+  </div>
+  </div>
+  <h3 class="diagram-title" style="color:var(--accent-ipc)">DP、TP 和 PP 下的请求路由</h3>
+  <div class="diagram-box table-box">
+    <table class="data-table">
+      <thead><tr><th>并行方式</th><th>请求怎样执行</th></tr></thead>
+      <tbody>
+        <tr><td>TP 张量并行</td><td>多个 rank 分担同一层的计算，共同完成一次前向。</td></tr>
+        <tr><td>PP 流水线并行</td><td>各级传递中间张量，最后一级产生用于采样的隐藏状态。多个批次可以同时在流水线中。</td></tr>
+        <tr><td>DP 数据并行</td><td>前端或外部负载均衡选择 DP rank。EngineCore 按 client_index 送回输出，前端再按 request_id 分发。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="guide">只考虑 DP、PP、TP 时，一组副本有 <code>PP × TP</code> 个模型并行 rank，总数为 <code>DP × PP × TP</code>。实际操作系统进程数还取决于执行器、前端数量和协调进程等部署选项。</p>
+  <div class="file-ref">
+    <div class="source">
+      <a class="path" href="vllm/v1/structured_output/__init__.py#L163" target="_blank"
+         rel="noopener">vllm/v1/structured_output/__init__.py:163</a>
+      <span>grammar_init()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/structured_output/__init__.py#L486" target="_blank"
+         rel="noopener">vllm/v1/structured_output/__init__.py:486</a>
+      <span>accept_tokens()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/executor/uniproc_executor.py#L42" target="_blank"
+         rel="noopener">vllm/v1/executor/uniproc_executor.py:42</a>
+      <span>UniProcExecutor</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+    <div class="source">
+      <a class="path" href="vllm/v1/worker/gpu/model_runner.py#L1370" target="_blank"
+         rel="noopener">vllm/v1/worker/gpu/model_runner.py:1370</a>
+      <span>finish_requests()</span>
+      <button type="button" title="复制路径和行号">复制</button>
+    </div>
+  </div>
+</section>
+
+</div><!-- end .main -->
+
+<script>
+const nav = document.querySelector('.nav');
+const links = Array.from(nav.querySelectorAll('a'));
+const targets = links.map(link => document.querySelector(link.hash));
+function highlightSection() {
+  const index = targets.findLastIndex(el => el.getBoundingClientRect().top <= 100);
+  links.forEach((link, i) => link.classList.toggle('active', i === Math.max(index, 0)));
+}
+window.addEventListener('scroll', highlightSection, { passive: true });
+window.addEventListener('resize', highlightSection);
+highlightSection();
+const menu = document.querySelector('.menu-toggle');
+function showMenu(open) {
+  nav.classList.toggle('open', open);
+  menu.setAttribute('aria-expanded', String(open));
+}
+menu.addEventListener('click', () => showMenu(!nav.classList.contains('open')));
+nav.addEventListener('click', event => {
+  if (event.target.closest('a')) showMenu(false);
+});
+
+document.querySelectorAll('.source').forEach(source => {
+  const path = source.querySelector('.path');
+  const [file, line] = path.getAttribute('href').split('#L');
+  if (location.protocol === 'file:') {
+    const target = new URL(file, location.href);
+    path.href = 'vscode://file' + target.pathname + ':' + line + ':1';
+    path.removeAttribute('target');
+    path.title = '在 VS Code 中打开 ' + path.textContent;
+  }
+
+  const button = source.querySelector('button');
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(path.textContent);
+      button.textContent = '已复制';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(path);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = '已选中，请手动复制';
+    }
+    setTimeout(() => { button.textContent = '复制'; }, 2000);
+  });
+});
+</script>
+</body>
+</html>
